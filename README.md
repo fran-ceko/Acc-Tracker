@@ -23,14 +23,11 @@ Svi krugovi se spremaju u `data/acc_tracker.db` (SQLite) zajedno s telemetrijom.
 ## Pokretanje
 
 ```
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-
-run.bat
+run.bat           # normalno, čita ACC
+run.bat --demo    # lažni podaci, za isprobavanje bez igre
 ```
 
-ili `run.bat --demo` za lažne podatke (isprobavanje bez igre).
+Prvo pokretanje samo napravi `.venv` i instalira pakete iz `requirements.txt`.
 
 ACC mora biti u **borderless / windowed** načinu (Video → Display mode) da bi HUD bio vidljiv iznad igre.
 Zatvaranje prozora aplikacije samo je skriva u tray – praćenje radi dalje. Izlaz: desni klik na ikonu → Izlaz.
