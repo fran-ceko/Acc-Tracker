@@ -11,7 +11,7 @@ from core.accReader import AccSnapshot, STATUS_LIVE
 from core.combatDetector import CombatDetector
 from core.db import Database, Lap
 
-TELEMETRY_KEYS = ("pos", "t", "speed", "gas", "brake", "gear", "steer", "rpm")
+TELEMETRY_KEYS = ("pos", "t", "speed", "gas", "brake", "gear", "steer", "rpm", "x", "z")
 
 # if we start recording later than this on track, the lap is not complete
 MAX_START_POS = 0.03
@@ -201,6 +201,9 @@ class LapRecorder:
         tel["gear"].append(snap.gear - 1)
         tel["steer"].append(round(snap.steer, 3))
         tel["rpm"].append(snap.rpm)
+        # car position on the map for drawing racing lines
+        tel["x"].append(round(snap.car_x, 2) if snap.car_x is not None else None)
+        tel["z"].append(round(snap.car_z, 2) if snap.car_z is not None else None)
 
         lap.samples += 1
         lap.speed_sum += snap.speed_kmh
@@ -250,6 +253,10 @@ class LapRecorder:
 
         if self._session_id is None:
             self._session_id = self.db.create_session(snap.track, snap.car, snap.session_type, snap.player)
+
+        if any(v is None for v in lap.telemetry["x"]):
+            # no position data for this lap, can't draw the line
+            del lap.telemetry["x"], lap.telemetry["z"]
 
         n = max(lap.samples, 1)
         saved = Lap(
