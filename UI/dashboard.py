@@ -16,6 +16,7 @@ from core.accReader import SESSION_TYPES
 from core.db import Database, Lap
 from UI import theme
 from UI.comparePage import ComparePage
+from UI.tracksPage import TracksPage
 from UI.theme import fmt_delta, fmt_lap, pretty_name
 from UI.widgets import LapTable, SortItem, StatCard, fmt_date
 
@@ -439,6 +440,7 @@ class Dashboard(QMainWindow):
     PAGES = [
         ("overview", "Pregled", "Pregled"),
         ("sessions", "Sesije", "Sesije"),
+        ("tracks", "Staze", "Staze"),
         ("laps", "Svi krugovi", "Svi krugovi"),
         ("compare", "Usporedba", "Usporedba krugova"),
         ("records", "Rekordi", "Osobni rekordi"),
@@ -527,6 +529,7 @@ class Dashboard(QMainWindow):
         self.pages = {
             "overview": OverviewPage(db, self.filters, self.open_compare),
             "sessions": SessionsPage(db, self.filters, self.open_compare),
+            "tracks": TracksPage(db, self.open_compare),
             "laps": LapsPage(db, self.filters, self.open_compare),
             "compare": self.compare,
             "records": RecordsPage(db, self.open_compare),
@@ -545,7 +548,7 @@ class Dashboard(QMainWindow):
         self.nav_buttons[key].setChecked(True)
         self.stack.setCurrentIndex(index)
         self.page_title.setText(title)
-        self.filters.setVisible(key not in ("compare", "records"))
+        self.filters.setVisible(key not in ("compare", "records", "tracks"))
         self._refresh_page(key)
 
     def _refresh_page(self, key: str):
