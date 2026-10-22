@@ -483,6 +483,16 @@ class Dashboard(QMainWindow):
             sl.addWidget(btn)
         sl.addStretch()
 
+        self.hud_button = QPushButton("HUD: uključen")
+        self.hud_button.setCheckable(True)
+        self.hud_button.setChecked(True)
+        self.hud_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.hud_button.toggled.connect(
+            lambda on: self.hud_button.setText("HUD: uključen" if on else "HUD: isključen")
+        )
+        sl.addWidget(self.hud_button)
+        sl.addSpacing(8)
+
         self.status = QLabel()
         self.status.setObjectName("StatusPill")
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
