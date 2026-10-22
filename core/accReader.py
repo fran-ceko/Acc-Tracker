@@ -255,6 +255,10 @@ class AccSnapshot:
     # nearest car distance in meters, None if alone on track
     nearest_car_m: float | None = None
 
+    # world position of our car on the track map (meters), used for racing lines
+    car_x: float | None = None
+    car_z: float | None = None
+
     @property
     def is_live(self) -> bool:
         return self.status == STATUS_LIVE
@@ -320,6 +324,7 @@ class AccReader:
         gfx = self._read(self._graphics, SPageFileGraphic)
         sta = self._read(self._static, SPageFileStatic)
 
+        player = _player_coords(gfx)
         snap = AccSnapshot(
             status=gfx.status,
             session_type=gfx.session,
@@ -362,23 +367,27 @@ class AccReader:
             tyre_compound=gfx.tyreCompound,
             air_temp=phy.airTemp,
             road_temp=phy.roadTemp,
-            nearest_car_m=_nearest_car(gfx),
+            nearest_car_m=_nearest_car(gfx, player),
+            car_x=player[0] if player else None,
+            car_z=player[2] if player else None,
         )
         return snap
 
 
-def _nearest_car(gfx: SPageFileGraphic):
-    """Distance in meters from the player to the closest other car."""
+def _player_coords(gfx: SPageFileGraphic):
+    """World position (x, y, z) of our car, None if not found."""
     cars = min(max(gfx.activeCars, 0), 60)
-    if cars < 2:
-        return None
-
-    player = None
     for i in range(cars):
         if gfx.carID[i] == gfx.playerCarID:
-            player = gfx.carCoordinates[i]
-            break
-    if player is None:
+            c = gfx.carCoordinates[i]
+            return c[0], c[1], c[2]
+    return None
+
+
+def _nearest_car(gfx: SPageFileGraphic, player):
+    """Distance in meters from the player to the closest other car."""
+    cars = min(max(gfx.activeCars, 0), 60)
+    if cars < 2 or player is None:
         return None
 
     best = None
