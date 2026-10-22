@@ -7,13 +7,14 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QTableWidget, QVBoxLayout, QWidget,
+    QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QTableWidget, QVBoxLayout, QWidget,
 )
 
 from core import analysis
 from core.db import Database, Lap
 from UI import theme
 from UI.theme import fmt_delta, fmt_lap, fmt_sector, pretty_name
+from UI.trackMap import MODE_DELTA, TrackMapPanel
 from UI.widgets import SortItem, fmt_date
 
 MAX_LAPS = len(theme.LAP_COLORS)
@@ -106,12 +107,58 @@ class CompareCharts(pg.GraphicsLayoutWidget):
         return out
 
 
+def _dim(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("Dim")
+    label.setWordWrap(True)
+    label.setTextFormat(Qt.TextFormat.RichText)
+    return label
+
+
+class CornerRow(QFrame):
+    """One corner in the coaching list - time lost and what to do better."""
+
+    def __init__(self, rep: analysis.CornerReport, on_click):
+        super().__init__()
+        self.rep = rep
+        self.on_click = on_click
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        lost = rep.time_lost
+        color = theme.RED if lost > 0.05 else theme.YELLOW if lost > 0.01 else theme.GREEN
+        self.setStyleSheet(f"CornerRow {{ background: {theme.SURFACE_2}; border-radius: 8px; "
+                           f"border-left: 3px solid {color}; }} CornerRow:hover {{ background: #262b35; }}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(2)
+        head = QLabel(
+            f"<b>Zavoj {rep.corner.number}</b> &nbsp;<span style='color:{theme.TEXT_DIM}'>"
+            f"{rep.corner.min_speed:.0f} km/h</span>"
+            f"<span style='float:right'> &nbsp; <span style='color:{color};font-family:{theme.MONO}'>"
+            f"{lost:+.3f} s</span></span>"
+        )
+        head.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(head)
+        tips = rep.tips() if lost > 0.01 else []
+        if lost <= 0.01:
+            text = "brži ili jednak referenci 👍"
+        else:
+            text = " · ".join(tips)
+        if text:
+            lay.addWidget(_dim(text))
+
+    def mousePressEvent(self, event):
+        self.on_click(self.rep)
+        super().mousePressEvent(event)
+
+
 class ComparePage(QWidget):
     def __init__(self, db: Database):
         super().__init__()
         self.db = db
         self.laps: list[Lap] = []
         self.resampled = []
+        self.focus = 1          # index of the lap we analyse against the reference (laps[0])
+        self.reports = []       # corner reports of the focused lap
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -151,6 +198,40 @@ class ComparePage(QWidget):
         top.addWidget(zones_frame, 2)
         clay.addLayout(top)
 
+        # which lap to analyse when more than 2 are compared
+        pick = QHBoxLayout()
+        self.focus_label = QLabel("Analiziraj krug:")
+        pick.addWidget(self.focus_label)
+        self.focus_combo = QComboBox()
+        self.focus_combo.currentIndexChanged.connect(self._focus_changed)
+        pick.addWidget(self.focus_combo)
+        pick.addWidget(_dim("u odnosu na najbrži (referentni) krug"))
+        pick.addStretch()
+        clay.addLayout(pick)
+
+        # racing line map + corner by corner coaching
+        line_row = QHBoxLayout()
+        line_row.setSpacing(14)
+        self.map_panel = TrackMapPanel("Linija vožnje")
+        self.map_panel.map.setMinimumHeight(520)
+        self.map_panel.map.hovered.connect(self._map_hovered)
+        line_row.addWidget(self.map_panel, 3)
+
+        coach_frame = QFrame()
+        coach_frame.setObjectName("Card")
+        cl = QVBoxLayout(coach_frame)
+        cl.setContentsMargins(16, 12, 16, 12)
+        title = QLabel("Zavoj po zavoj")
+        title.setObjectName("SectionTitle")
+        cl.addWidget(title)
+        cl.addWidget(_dim("Klikni zavoj da ga vidiš na karti i grafovima."))
+        self.corner_list = QVBoxLayout()
+        self.corner_list.setSpacing(6)
+        cl.addLayout(self.corner_list)
+        cl.addStretch()
+        line_row.addWidget(coach_frame, 2)
+        clay.addLayout(line_row)
+
         # sector table
         title = QLabel("Sektori")
         title.setObjectName("SectionTitle")
@@ -180,7 +261,7 @@ class ComparePage(QWidget):
         fl = QVBoxLayout(chart_frame)
         fl.setContentsMargins(8, 8, 8, 8)
         self.charts = CompareCharts()
-        self.charts.hover_label = self._update_hover
+        self.charts.hover_label = self._chart_hovered
         self.charts.setMinimumHeight(sum(c[3] for c in CHARTS) + 80)
         fl.addWidget(self.charts)
         hint = QLabel("Kotačić miša = zoom, povuci = pomicanje, dvoklik = reset")
@@ -230,9 +311,72 @@ class ComparePage(QWidget):
         data = [(self._lap_label(l), theme.LAP_COLORS[i], r) for i, (l, r) in enumerate(zip(laps, self.resampled))]
         self.charts.set_laps(data, reference)
 
+        self.focus_combo.blockSignals(True)
+        self.focus_combo.clear()
+        for i, lap in enumerate(laps[1:], start=1):
+            self.focus_combo.addItem(f"{self._lap_label(lap)}  ({fmt_delta(lap.lap_time_ms - laps[0].lap_time_ms)} s)", i)
+        self.focus_combo.blockSignals(False)
+        multi = len(laps) > 2
+        self.focus_combo.setVisible(multi)
+        self.focus_label.setVisible(multi)
+        self.focus = 1
+
         self._fill_verdict()
-        self._fill_zones()
         self._fill_table()
+        self._analyse_focus()
+
+    def _focus_changed(self):
+        if self.focus_combo.currentData() is not None:
+            self.focus = self.focus_combo.currentData()
+            self._analyse_focus()
+
+    def _analyse_focus(self):
+        ref, lap = self.resampled[0], self.resampled[self.focus]
+        self.reports = analysis.compare_corners(lap, ref)
+        self._fill_zones()
+        self._fill_corner_list()
+
+        # map: reference first, analysed lap second (the delta colouring uses that one)
+        order = [0, self.focus] + [i for i in range(1, len(self.laps)) if i != self.focus]
+        data = [(self._lap_label(self.laps[i]), theme.LAP_COLORS[i], self.resampled[i]) for i in order]
+        self.map_panel.set_laps(data, self.reports, mode=MODE_DELTA)
+
+    def _fill_corner_list(self):
+        while self.corner_list.count():
+            w = self.corner_list.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        if not self.reports:
+            self.corner_list.addWidget(_dim("Nisu pronađeni zavoji (premalo podataka)."))
+            return
+        color = theme.LAP_COLORS[self.focus]
+        self.corner_list.addWidget(_dim(
+            f"<span style='color:{color}'>Krug {self.laps[self.focus].lap_number}</span> u odnosu na "
+            f"<span style='color:{theme.LAP_COLORS[0]}'>krug {self.laps[0].lap_number}</span>, "
+            f"sortirano po izgubljenom vremenu"))
+        for rep in sorted(self.reports, key=lambda r: -r.time_lost):
+            self.corner_list.addWidget(CornerRow(rep, self._corner_clicked))
+
+    def _corner_clicked(self, rep):
+        c = rep.corner
+        self.map_panel.map.zoom_to(c.apex)
+        n = len(self.resampled[0]["pos"]) - 1
+        a, b = max(c.start - 40, 0) / n * 100, min(c.end + 40, n) / n * 100
+        self.charts.plots["speed"].setXRange(a, b, padding=0)
+        for plot in self.charts.plots.values():
+            plot.enableAutoRange(axis="y")
+        self._chart_hovered(c.apex / n * 100, move_lines=True)
+
+    def _map_hovered(self, pct: float):
+        self._chart_hovered(pct, move_lines=True, from_map=True)
+
+    def _chart_hovered(self, pct: float, move_lines: bool = False, from_map: bool = False):
+        if move_lines:
+            for line in self.charts._lines:
+                line.setPos(pct)
+        if not from_map:
+            self.map_panel.map.set_cursor(pct)
+        self._update_hover(pct)
 
     @staticmethod
     def _lap_label(lap: Lap) -> str:
@@ -268,14 +412,17 @@ class ComparePage(QWidget):
         self.verdict.setText("".join(lines))
 
     def _fill_zones(self):
-        ref, second = self.resampled[0], self.resampled[1]
+        if self.reports:
+            self._fill_corner_summary()
+            return
+        ref, second = self.resampled[0], self.resampled[self.focus]
         delta = analysis.time_delta(second, ref)
         zones = analysis.gain_loss_zones(delta)
         lost = [z for z in zones if z[2] > 0.01][:4]
         gained = [z for z in reversed(zones) if z[2] < -0.01][:3]
 
         html = [f"<div style='color:{theme.TEXT_DIM};font-size:11px'>GDJE "
-                f"<span style='color:{theme.LAP_COLORS[1]}'>KRUG {self.laps[1].lap_number}</span> "
+                f"<span style='color:{theme.LAP_COLORS[self.focus]}'>KRUG {self.laps[self.focus].lap_number}</span> "
                 f"GUBI VRIJEME</div>"]
         if not lost:
             html.append("<div>Nigdje značajno.</div>")
@@ -291,9 +438,32 @@ class ComparePage(QWidget):
                             f" staze</div>")
         self.zones.setText("".join(html))
 
+    def _fill_corner_summary(self):
+        focus = self.laps[self.focus]
+        total = (focus.lap_time_ms - self.laps[0].lap_time_ms) / 1000
+        worst = [r for r in sorted(self.reports, key=lambda r: -r.time_lost) if r.time_lost > 0.01][:3]
+        html = [f"<div style='color:{theme.TEXT_DIM};font-size:11px'>GDJE "
+                f"<span style='color:{theme.LAP_COLORS[self.focus]}'>KRUG {focus.lap_number}</span> "
+                f"GUBI VRIJEME &nbsp;({total:+.3f} s ukupno)</div>"]
+        if not worst:
+            html.append("<div style='margin-top:6px'>Nigdje značajno – krug je jednako dobar kao referenca.</div>")
+        for r in worst:
+            tips = r.tips()
+            html.append(
+                f"<div style='margin-top:8px'><span style='color:{theme.RED};font-family:{theme.MONO}'>"
+                f"{r.time_lost:+.3f}s</span> &nbsp;<b>Zavoj {r.corner.number}</b></div>"
+                f"<div style='color:{theme.TEXT_DIM}'>{tips[0] if tips else ''}</div>"
+            )
+        if worst:
+            potential = sum(r.time_lost for r in worst)
+            what = "ovaj zavoj" if len(worst) == 1 else f"ova {len(worst)} zavoja"
+            html.append(f"<div style='margin-top:10px;color:{theme.GREEN}'>Ako popraviš {what}, "
+                        f"dobivaš do {potential:.2f} s po krugu.</div>")
+        self.zones.setText("".join(html))
+
     def _zone_hint(self, a: float, b: float) -> str:
         """Short reason why the second lap was slower in that zone."""
-        ref, other = self.resampled[0], self.resampled[1]
+        ref, other = self.resampled[0], self.resampled[self.focus]
         n = len(ref["pos"])
         sl = slice(int(a * (n - 1)), int(b * (n - 1)) + 1)
         min_ref, min_other = ref["speed"][sl].min(), other["speed"][sl].min()

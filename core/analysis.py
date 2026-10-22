@@ -188,7 +188,7 @@ class CornerReport:
             tips.append(f"na ulazu {abs(self.entry_offset_m):.1f} m preuzak – iskoristi širinu staze")
         if self.throttle_diff_m is not None and self.throttle_diff_m > 8:
             tips.append(f"puni gas {self.throttle_diff_m:.0f} m kasnije na izlazu")
-        if not tips and self.time_lost > 0.03:
+        if not tips and self.time_lost > 0.01:
             tips.append("sitne razlike kroz cijeli zavoj")
         return tips
 
