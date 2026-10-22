@@ -345,6 +345,7 @@ class ComparePage(QWidget):
         while self.corner_list.count():
             w = self.corner_list.takeAt(0).widget()
             if w is not None:
+                w.hide()
                 w.deleteLater()
         if not self.reports:
             self.corner_list.addWidget(_dim("Nisu pronađeni zavoji (premalo podataka)."))
