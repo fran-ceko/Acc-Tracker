@@ -11,21 +11,57 @@ TRACK_LENGTH_M = 5200.0
 V_MAX = 272.0 / 3.6
 BRAKE_DECEL = 13.0   # m/s^2
 ACCEL = 6.5          # m/s^2
+HALF_WIDTH_M = 6.0   # half of the track width
 
-# (position on track 0..1, apex speed km/h)
-CORNERS = [
-    (0.06, 85), (0.16, 140), (0.28, 105), (0.37, 190),
-    (0.49, 70), (0.61, 160), (0.72, 120), (0.84, 95), (0.93, 175),
-]
+# made up tracks: (position on track 0..1, apex speed km/h, turn angle in degrees)
+# angles of each track add up to 360 so the track closes
+TRACK_LAYOUTS = {
+    "demo_ring": [
+        (0.06, 85, 110), (0.16, 140, -40), (0.28, 105, 90), (0.37, 190, 25),
+        (0.49, 70, 150), (0.61, 160, -35), (0.72, 120, 60), (0.84, 95, 80), (0.93, 175, -80),
+    ],
+    "demo_park": [
+        (0.05, 75, 95), (0.14, 120, 70), (0.25, 180, -30), (0.33, 95, 110),
+        (0.45, 150, -60), (0.55, 65, 120), (0.68, 135, -45), (0.79, 100, 90), (0.9, 160, 10),
+    ],
+}
 
 GEAR_TOPS = [0, 85, 120, 155, 190, 225, 255, 300]  # km/h top speed per gear
 
 
+def _build_centerline(corners, points: int = 2600):
+    """Integrate the turn angles into an x/z centerline of the track."""
+    ds = TRACK_LENGTH_M / points
+    heading, x, z = 0.0, 0.0, 0.0
+    xs, zs, hs, ks = [], [], [], []
+    for i in range(points):
+        s_m = i * ds
+        k = 0.0
+        for p, apex_kmh, angle in corners:
+            sigma = 18 + apex_kmh * 0.22
+            d = (s_m - p * TRACK_LENGTH_M + TRACK_LENGTH_M / 2) % TRACK_LENGTH_M - TRACK_LENGTH_M / 2
+            k += math.radians(angle) * math.exp(-0.5 * (d / sigma) ** 2) / (sigma * math.sqrt(2 * math.pi))
+        xs.append(x)
+        zs.append(z)
+        hs.append(heading)
+        ks.append(k)
+        heading += k * ds
+        x += math.cos(heading) * ds
+        z += math.sin(heading) * ds
+    # spread the small closing error over the whole lap
+    for i in range(points):
+        xs[i] -= x * i / points
+        zs[i] -= z * i / points
+    return xs, zs, hs, ks
+
+
 class Simulator:
-    def __init__(self, track="demo_ring", car="demo_gt3", seed=None):
+    def __init__(self, track=None, car="demo_gt3", seed=None):
         self.rng = random.Random(seed)
-        self.track = track
+        self.track = track or self.rng.choice(list(TRACK_LAYOUTS))
+        self.corners = TRACK_LAYOUTS.get(self.track, TRACK_LAYOUTS["demo_ring"])
         self.car = car
+        self._cx, self._cz, self._heading, self._curv = _build_centerline(self.corners)
         self.pos_m = TRACK_LENGTH_M * 0.995
         self.v = 150 / 3.6
         self.lap_time = 0.0
@@ -37,15 +73,43 @@ class Simulator:
         self.tyre_temp = [72.0] * 4
         self._new_lap_variation()
         self._prev_v = self.v
-        self.traffic_until = 0.0
 
     def _new_lap_variation(self):
-        self.corner_speeds = [
-            (p, v * self.rng.uniform(0.96, 1.035) / 3.6) for p, v in CORNERS
-        ]
+        # how the driver takes every corner this lap:
+        # depth = how close to the apex (1 = perfect), shift = early (-) / late (+) apex in meters
+        self.lines = []
+        self.corner_speeds = []
+        for p, v, _angle in self.corners:
+            depth = self.rng.uniform(0.55, 1.05)
+            shift = self.rng.gauss(0, 8)
+            self.lines.append((depth, shift))
+            quality = 0.965 + 0.06 * (depth - 0.55) / 0.5 - 0.0015 * abs(shift) + self.rng.uniform(-0.01, 0.01)
+            self.corner_speeds.append((p, v * quality / 3.6))
         # small chance of a mistake that invalidates the lap
         self.cut_at = self.rng.random() if self.rng.random() < 0.15 else None
         self.traffic_from = self.rng.random() if self.rng.random() < 0.3 else None
+
+    def _line_offset(self, s_m: float) -> float:
+        """Sideways distance from the centerline, + is to the left."""
+        offset = 0.0
+        for (p, _v, angle), (depth, shift) in zip(self.corners, self.lines):
+            d = (s_m - p * TRACK_LENGTH_M - shift + TRACK_LENGTH_M / 2) % TRACK_LENGTH_M - TRACK_LENGTH_M / 2
+            w = 45.0
+            shape = (1 + depth) * math.exp(-(d / w) ** 2) - 1   # inside at the apex, outside around it
+            offset += math.copysign(1, angle) * HALF_WIDTH_M * 0.85 * shape * math.exp(-(d / (2.5 * w)) ** 2)
+        return max(-HALF_WIDTH_M, min(HALF_WIDTH_M, offset))
+
+    def _world_pos(self, s_m: float):
+        n = len(self._cx)
+        f = (s_m / TRACK_LENGTH_M % 1.0) * n
+        i = int(f) % n
+        j = (i + 1) % n
+        t = f - int(f)
+        x = self._cx[i] + (self._cx[j] - self._cx[i]) * t
+        z = self._cz[i] + (self._cz[j] - self._cz[i]) * t
+        h = self._heading[i]
+        off = self._line_offset(s_m)
+        return x - math.sin(h) * off, z + math.cos(h) * off, self._curv[i]
 
     def _target_speed(self, x_m: float) -> float:
         v = V_MAX
@@ -95,12 +159,8 @@ class Simulator:
         for i in range(4):
             self.tyre_temp[i] += (82 + brake * 6 + (2 if i < 2 else 0) - self.tyre_temp[i]) * 0.01
 
-        steer = 0.0
-        for i, (p, _) in enumerate(self.corner_speeds):
-            d = (norm - p) * TRACK_LENGTH_M
-            if abs(d) < 60:
-                direction = 1 if i % 2 else -1
-                steer = (1 - abs(d) / 60) * 0.6 * direction
+        car_x, car_z, curvature = self._world_pos(self.pos_m)
+        steer = max(-1.0, min(1.0, curvature * 40))
 
         nearest = None
         if self.traffic_from is not None and self.traffic_from <= norm <= self.traffic_from + 0.25:
@@ -144,4 +204,6 @@ class Simulator:
             air_temp=22.0,
             road_temp=29.0,
             nearest_car_m=nearest,
+            car_x=car_x,
+            car_z=car_z,
         )
