@@ -145,10 +145,10 @@ class ComparePage(QWidget):
         # verdict + where the time went
         top = QHBoxLayout()
         top.setSpacing(14)
-        self.verdict = self._card()
-        self.zones = self._card()
-        top.addWidget(self.verdict.parentWidget(), 3)
-        top.addWidget(self.zones.parentWidget(), 2)
+        verdict_frame, self.verdict = self._card()
+        zones_frame, self.zones = self._card()
+        top.addWidget(verdict_frame, 3)
+        top.addWidget(zones_frame, 2)
         clay.addLayout(top)
 
         # sector table
@@ -191,7 +191,7 @@ class ComparePage(QWidget):
 
         self.content.hide()
 
-    def _card(self) -> QLabel:
+    def _card(self) -> tuple[QFrame, QLabel]:
         frame = QFrame()
         frame.setObjectName("Card")
         l = QVBoxLayout(frame)
@@ -201,7 +201,7 @@ class ComparePage(QWidget):
         label.setWordWrap(True)
         label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         l.addWidget(label)
-        return label
+        return frame, label
 
     def _chart_clicked(self, ev):
         if ev.double():

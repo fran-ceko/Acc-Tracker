@@ -203,8 +203,8 @@ class SessionsPage(QWidget):
         ll.setContentsMargins(0, 0, 14, 0)
         ll.addWidget(_title("Sesije"))
         self.list = QTableWidget()
-        self.list.setColumnCount(4)
-        self.list.setHorizontalHeaderLabels(["Datum", "Staza", "Tip", "Najbolji"])
+        self.list.setColumnCount(3)
+        self.list.setHorizontalHeaderLabels(["Datum", "Staza / auto", "Najbolji"])
         self.list.verticalHeader().setVisible(False)
         self.list.verticalHeader().setDefaultSectionSize(44)
         self.list.setShowGrid(False)
@@ -262,7 +262,7 @@ class SessionsPage(QWidget):
         hint = _title("Označi više krugova (Ctrl / Shift + klik) pa klikni „Usporedi odabrane”.", "Dim")
         rl.addWidget(hint)
         splitter.addWidget(right)
-        splitter.setSizes([360, 900])
+        splitter.setSizes([430, 900])
 
     def refresh(self):
         selected = self._current_session_id()
@@ -271,13 +271,13 @@ class SessionsPage(QWidget):
         self.list.setRowCount(len(self.sessions))
         for row, s in enumerate(self.sessions):
             items = [
-                SortItem(fmt_date(s.started_at), s.started_at),
+                SortItem(f"{fmt_date(s.started_at)}\n{SESSION_TYPES.get(s.session_type, '?')}", s.started_at),
                 SortItem(f"{pretty_name(s.track)}\n{pretty_name(s.car)}", s.track),
-                SortItem(SESSION_TYPES.get(s.session_type, "?"), s.session_type),
                 SortItem(fmt_lap(s.best_lap_ms), s.best_lap_ms or 10 ** 9),
             ]
             items[1].setToolTip(f"{s.lap_count} krugova")
-            items[3].setFont(theme_mono())
+            items[2].setFont(theme_mono())
+            items[2].setForeground(QColor(theme.PURPLE))
             for col, it in enumerate(items):
                 it.setData(Qt.ItemDataRole.UserRole + 1, s.id)
                 self.list.setItem(row, col, it)
@@ -380,7 +380,7 @@ class RecordsPage(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
         lay.addWidget(_title("Osobni rekordi za svaku kombinaciju staze i auta. "
-                             "Dvoklik usporedi rekord s tvoja sljedeća 2 najbolja kruga.", "Dim"))
+                             "Dvoklik uspoređuje rekord sa sljedeća 2 najbolja kruga.", "Dim"))
         self.table = QTableWidget()
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(38)

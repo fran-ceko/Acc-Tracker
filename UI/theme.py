@@ -111,6 +111,7 @@ QTableWidget, QTableView {{
     alternate-background-color: #1a1d25;
 }}
 QTableWidget::item {{ padding: 6px; border: none; }}
+QTableWidget::item:selected {{ background: #3a2a2a; }}
 QHeaderView::section {{
     background: {SURFACE};
     color: {TEXT_DIM};
