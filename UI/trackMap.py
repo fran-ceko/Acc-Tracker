@@ -18,6 +18,10 @@ MODE_DELTA = "delta"
 
 SPEED_CMAP = pg.ColorMap([0.0, 0.35, 0.7, 1.0], [QColor("#4ea8ff"), QColor("#2fd27a"),
                                                   QColor("#f2c94c"), QColor("#ff5c5c")])
+# real ACC tracks are ~10-15 m wide, we don't know the exact width so use an average
+TRACK_HALF_WIDTH_M = 6.0
+LABEL_OFFSET_M = 40.0
+
 DELTA_CMAP = pg.ColorMap([0.0, 0.5, 1.0], [QColor(theme.GREEN), QColor("#5a6070"), QColor(theme.RED)])
 
 
@@ -77,14 +81,8 @@ class TrackMap(pg.PlotWidget):
         rx, rz = self._xy(ref)
         self._ref_xy = np.column_stack([rx, rz])
 
-        # the track itself as a wide grey band under the lines
-        band = pg.PlotDataItem(np.append(rx, rx[0]), np.append(rz, rz[0]),
-                               pen=pg.mkPen(QColor(theme.SURFACE_2), width=18))
-        self.addItem(band)
-        edge = pg.PlotDataItem(np.append(rx, rx[0]), np.append(rz, rz[0]),
-                               pen=pg.mkPen(QColor(theme.BORDER), width=22))
-        edge.setZValue(-1)
-        self.addItem(edge)
+        # the track itself, drawn in real meters so the lines can be judged against its width
+        self._draw_track_band(rx, rz)
 
         if self._mode == MODE_SPEED:
             self._colored(rx, rz, ref["speed"], SPEED_CMAP, ref["speed"].min(), ref["speed"].max())
@@ -114,6 +112,29 @@ class TrackMap(pg.PlotWidget):
         self._draw_corners(ref, rx, rz)
         self.addItem(self._cursor)
 
+    def _draw_track_band(self, rx, rz):
+        dx, dz = np.gradient(rx), np.gradient(rz)
+        length = np.hypot(dx, dz)
+        length[length == 0] = 1
+        nx, nz = -dz / length, dx / length
+        half = TRACK_HALF_WIDTH_M
+        left = pg.PlotCurveItem(np.append(rx + nx * half, rx[0] + nx[0] * half),
+                                np.append(rz + nz * half, rz[0] + nz[0] * half),
+                                pen=pg.mkPen(QColor(theme.BORDER), width=1))
+        right = pg.PlotCurveItem(np.append(rx - nx * half, rx[0] - nx[0] * half),
+                                 np.append(rz - nz * half, rz[0] - nz[0] * half),
+                                 pen=pg.mkPen(QColor(theme.BORDER), width=1))
+        self.addItem(left)
+        self.addItem(right)
+        fill = pg.FillBetweenItem(left, right, brush=pg.mkBrush(QColor(theme.SURFACE_2)))
+        fill.setZValue(-2)
+        self.addItem(fill)
+        # when zoomed out the band is too thin to see, so also draw a wide line under it
+        under = pg.PlotDataItem(np.append(rx, rx[0]), np.append(rz, rz[0]),
+                                pen=pg.mkPen(QColor(theme.SURFACE_2), width=10))
+        under.setZValue(-3)
+        self.addItem(under)
+
     def _colored(self, x, z, values, cmap: pg.ColorMap, vmin: float, vmax: float):
         span = vmax - vmin if vmax > vmin else 1
         colors = cmap.map(np.clip((values - vmin) / span, 0, 1), mode="qcolor")
@@ -130,7 +151,7 @@ class TrackMap(pg.PlotWidget):
             # push the label a bit away from the middle of the track so it doesn't cover the line
             dx, dz = x - cx, z - cz
             d = max(np.hypot(dx, dz), 1)
-            off = 0.06 * max(np.ptp(rx), np.ptp(rz))
+            off = LABEL_OFFSET_M
             t = lost.get(c.number)
             color = theme.RED if t is not None and t > 0.05 else (theme.YELLOW if t is not None and t > 0.02
                                                                    else theme.TEXT_DIM)
@@ -146,7 +167,7 @@ class TrackMap(pg.PlotWidget):
         if self._ref_xy is not None:
             self.autoRange(padding=0.08)
 
-    def zoom_to(self, index: int, radius_m: float = 180):
+    def zoom_to(self, index: int, radius_m: float = 110):
         if self._ref_xy is None:
             return
         x, z = self._ref_xy[index]
@@ -257,7 +278,8 @@ class TrackMapPanel(QFrame):
 
     def _update_legend(self):
         mode = self.mode.currentData()
-        hint = "Brojevi = zavoji (crveno = tu gubiš najviše). Kotačić = zoom, dvoklik = cijela staza."
+        hint = ("Brojevi = zavoji (crveno = tu gubiš najviše). Siva traka = približna širina staze. "
+                "Kotačić = zoom, dvoklik = cijela staza.")
         if mode == MODE_SPEED:
             text = (f"<span style='color:#4ea8ff'>■</span> sporo &nbsp;<span style='color:{theme.GREEN}'>■</span>"
                     f" &nbsp;<span style='color:{theme.YELLOW}'>■</span> &nbsp;<span style='color:{theme.RED}'>■"
