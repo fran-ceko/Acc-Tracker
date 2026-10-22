@@ -9,6 +9,7 @@ The dashboard window is for looking at laps afterwards. Closing it only
 hides it to the tray, so laps keep being recorded.
 """
 import argparse
+import signal
 import sys
 
 from PySide6.QtCore import QTimer, Qt
@@ -86,6 +87,7 @@ class TrackerApp:
         self.hud_action.setCheckable(True)
         self.hud_action.setChecked(True)
         self.hud_action.toggled.connect(self._toggle_hud)
+        self.dashboard.hud_button.toggled.connect(self._toggle_hud)
         quit_action = QAction("Izlaz", menu)
         quit_action.triggered.connect(self.quit)
         menu.addAction(open_action)
@@ -106,6 +108,9 @@ class TrackerApp:
 
     def _toggle_hud(self, on: bool):
         self.hud_enabled = on
+        # keep the tray menu and the dashboard button in sync
+        self.hud_action.setChecked(on)
+        self.dashboard.hud_button.setChecked(on)
         if not on:
             self.hud.hide()
 
@@ -175,7 +180,9 @@ def main():
     font.setPixelSize(13)
     app.setFont(font)
 
-    tracker = TrackerApp(app, args.demo, db_path)  # noqa: F841 keep a reference
+    tracker = TrackerApp(app, args.demo, db_path)
+    # Ctrl+C in the console closes the app (the tick timer lets python see the signal)
+    signal.signal(signal.SIGINT, lambda *_: tracker.quit())
     sys.exit(app.exec())
 
 
