@@ -75,6 +75,7 @@ class LapRecorder:
         self._pb_t: list = []
 
         self.session_best_ms: int | None = None
+        self.session_best_sectors: list = []
         self.last_saved_lap: Lap | None = None
 
     # ---------- public live info for the HUD ----------
@@ -82,6 +83,24 @@ class LapRecorder:
     @property
     def pb_time_ms(self) -> int | None:
         return self.pb_lap.lap_time_ms if self.pb_lap else None
+
+    @property
+    def pb_sectors(self) -> list:
+        return self.pb_lap.sectors if self.pb_lap else []
+
+    @property
+    def is_recording(self) -> bool:
+        return self._lap is not None and self._lap.start_pos <= MAX_START_POS
+
+    def current_sector_times(self) -> list:
+        """Sector times already completed in the lap we are driving now."""
+        if self._lap is None:
+            return []
+        times, prev = [], 0
+        for m in self._lap.sector_marks:
+            times.append(m - prev)
+            prev = m
+        return times
 
     def delta_to_pb_ms(self, snap: AccSnapshot) -> int | None:
         """Live delta against the stored personal best at the same spot on track."""
@@ -134,6 +153,7 @@ class LapRecorder:
         self._lap = None
         self._pending = None
         self.session_best_ms = None
+        self.session_best_sectors = []
         self.combat.reset_lap()
         self._load_pb(snap.track, snap.car)
 
@@ -260,6 +280,11 @@ class LapRecorder:
         if saved.valid:
             if self.session_best_ms is None or lap_time_ms < self.session_best_ms:
                 self.session_best_ms = lap_time_ms
+            for i, t in enumerate(sectors):
+                if i >= len(self.session_best_sectors):
+                    self.session_best_sectors.append(t)
+                else:
+                    self.session_best_sectors[i] = min(self.session_best_sectors[i], t)
             if self.pb_lap is None or lap_time_ms < self.pb_lap.lap_time_ms:
                 self._load_pb(snap.track, snap.car)
 
