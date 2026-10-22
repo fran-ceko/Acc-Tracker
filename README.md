@@ -1,2 +1,47 @@
 # Acc-Tracker
 Real-time and post-session telemetry analyzer with an in-game HUD and automated driver coaching for Assetto Corsa Competizione.
+
+## Što radi
+
+- **HUD u igri** (gornji desni kut) – trenutno vrijeme kruga, delta prema osobnom rekordu s delta trakom,
+  zadnji / najbolji / rekord / predviđeni krug, sektori (ljubičasto = rekord, zeleno = najbolji u sesiji,
+  žuto = sporije), gorivo, temperature i tlakovi guma, upozorenje kad si u borbi s drugim autom.
+  HUD se prikazuje samo dok je ACC prozor u fokusu i ne prima klikove miša.
+- **Aplikacija** kad nisi u igri:
+  - *Pregled* – najbolji krug, teoretski najbolji (zbroj najboljih sektora), prosjek, konzistentnost, graf napretka
+  - *Sesije* – svaka sesija s krugovima, sektorima i grafom vremena
+  - *Svi krugovi* – svi krugovi sortirani po vremenu, filter po stazi / autu / validnosti
+  - *Usporedba* – odaberi 2–6 krugova: delta vremena, brzina, gas, kočnica, mjenjač, volan po poziciji na stazi,
+    usporedba sektora i gdje točno gubiš vrijeme (i zašto – kasnije kočenje, sporiji zavoj, manje gasa)
+  - *Rekordi* – osobni rekord za svaku kombinaciju staze i auta
+
+Svi krugovi se spremaju u `data/acc_tracker.db` (SQLite) zajedno s telemetrijom.
+
+## Pokretanje
+
+```
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+
+python main.py          # normalno, čita ACC
+python main.py --demo   # lažni podaci, za isprobavanje bez igre
+```
+
+ACC mora biti u **borderless / windowed** načinu (Video → Display mode) da bi HUD bio vidljiv iznad igre.
+Zatvaranje prozora aplikacije samo je skriva u tray – praćenje radi dalje. Izlaz: desni klik na ikonu → Izlaz.
+
+## Struktura
+
+```
+core/accReader.py       čitanje ACC shared memoryja
+core/lapRecorder.py     detekcija krugova, sektora, snimanje telemetrije
+core/combatDetector.py  detekcija borbe / prometa (auto unutar ~25 m)
+core/focusChecker.py    je li ACC prozor u fokusu
+core/analysis.py        delta, teoretski najbolji, konzistentnost, zone gubitka vremena
+core/db.py              SQLite baza
+core/simulator.py       demo izvor podataka
+UI/overlay.py           HUD
+UI/dashboard.py         glavni prozor
+UI/comparePage.py       usporedba krugova
+```
