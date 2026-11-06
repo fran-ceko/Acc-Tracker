@@ -9,7 +9,7 @@ from typing import Callable
 
 from core.accReader import AccSnapshot, STATUS_LIVE
 from core.combatDetector import CombatDetector
-from core.db import Database, Lap
+from core.db import LAP_IN, LAP_IN_OUT, LAP_OUT, Database, Lap
 
 TELEMETRY_KEYS = ("pos", "t", "speed", "gas", "brake", "gear", "steer", "rpm", "x", "z")
 
@@ -31,6 +31,9 @@ class _LapInProgress:
     last_sector: int = 0
     valid: bool = True
     used_pit_lane: bool = False
+    out_lap: bool = False      # started in the pit lane
+    in_lap: bool = False       # drove into the pit lane during the lap
+    left_pit_lane: bool = False
     telemetry: dict = field(default_factory=_empty_telemetry)
     tyre_temp_sum: list = field(default_factory=lambda: [0.0] * 4)
     tyre_press_sum: list = field(default_factory=lambda: [0.0] * 4)
@@ -45,6 +48,16 @@ def _track_pos(snap: AccSnapshot) -> float:
     if snap.normalized_pos > 0.9 and snap.current_time_ms < 5000:
         return 0.0
     return snap.normalized_pos
+
+
+def _lap_kind(lap: _LapInProgress) -> str:
+    if lap.out_lap and lap.in_lap:
+        return LAP_IN_OUT
+    if lap.out_lap:
+        return LAP_OUT
+    if lap.in_lap:
+        return LAP_IN
+    return ""
 
 
 @dataclass
@@ -87,6 +100,10 @@ class LapRecorder:
     @property
     def pb_sectors(self) -> list:
         return self.pb_lap.sectors if self.pb_lap else []
+
+    @property
+    def current_lap_kind(self) -> str:
+        return _lap_kind(self._lap) if self._lap is not None else ""
 
     @property
     def is_recording(self) -> bool:
@@ -176,6 +193,7 @@ class LapRecorder:
             start_fuel=snap.fuel,
             last_sector=snap.current_sector,
             used_pit_lane=snap.in_pit_lane,
+            out_lap=snap.in_pit_lane,
         )
 
     def _sample(self, snap: AccSnapshot):
@@ -191,6 +209,10 @@ class LapRecorder:
             lap.valid = False
         if snap.in_pit_lane:
             lap.used_pit_lane = True
+            if not lap.out_lap or lap.left_pit_lane:
+                lap.in_lap = True
+        else:
+            lap.left_pit_lane = True
 
         tel = lap.telemetry
         tel["pos"].append(round(_track_pos(snap), 5))
@@ -280,6 +302,7 @@ class LapRecorder:
             track=snap.track,
             car=snap.car,
             session_type=snap.session_type,
+            kind=_lap_kind(lap),
         )
         saved.id = self.db.save_lap(saved)
         self.last_saved_lap = saved

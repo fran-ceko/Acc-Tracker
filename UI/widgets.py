@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core import analysis
-from core.db import Lap
+from core.db import LAP_KIND_LABELS, Lap
 from UI import theme
 from UI.theme import fmt_delta, fmt_lap, fmt_sector, pretty_name
 
@@ -128,7 +128,7 @@ class LapTable(QTableWidget):
                 cells.append(SortItem(fmt_sector(t), t or 0))
             temp = sum(lap.tyre_temp) / 4 if lap.tyre_temp else 0
             cells += [
-                SortItem("✓" if lap.valid else "✗", int(lap.valid)),
+                SortItem(LAP_KIND_LABELS.get(lap.kind) or ("✓" if lap.valid else "✗"), int(lap.valid)),
                 SortItem(f"{lap.max_speed:.0f}", lap.max_speed),
                 SortItem(f"{lap.fuel_used:.2f} L", lap.fuel_used),
                 SortItem(f"{temp:.0f}", temp),

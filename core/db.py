@@ -39,11 +39,18 @@ CREATE TABLE IF NOT EXISTS laps (
     compound           TEXT,
     battle_pct         REAL,
     recorded_at        TEXT NOT NULL,
-    telemetry          BLOB
+    telemetry          BLOB,
+    kind               TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_laps_session ON laps(session_id);
 """
+
+# Lap.kind: "" for a normal flying lap, otherwise the lap went through the pit lane
+LAP_OUT = "out"      # started in the pit lane
+LAP_IN = "in"        # ended in (or drove into) the pit lane
+LAP_IN_OUT = "inout"  # both
+LAP_KIND_LABELS = {LAP_OUT: "Izlazni", LAP_IN: "Ulazni", LAP_IN_OUT: "Izlazni/ulazni"}
 
 
 @dataclass
@@ -78,6 +85,7 @@ class Lap:
     recorded_at: str = ""
     # filled only when asked for, telemetry can be big
     telemetry: dict | None = None
+    kind: str = ""
     # joined from sessions for convenience
     track: str = ""
     car: str = ""
@@ -102,6 +110,10 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        lap_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(laps)")}
+        if "kind" not in lap_cols:
+            # databases made before laps had a kind
+            self.conn.execute("ALTER TABLE laps ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
         self.conn.commit()
 
     def close(self):
@@ -154,8 +166,8 @@ class Database:
         cur = self.conn.execute(
             """INSERT INTO laps (session_id, lap_number, lap_time_ms, sectors, valid, fuel_used,
                                  max_speed, avg_speed, tyre_temp, tyre_pressure, air_temp, road_temp,
-                                 compound, battle_pct, recorded_at, telemetry)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                 compound, battle_pct, recorded_at, telemetry, kind)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 lap.session_id, lap.lap_number, lap.lap_time_ms, json.dumps(lap.sectors),
                 int(lap.valid), lap.fuel_used, lap.max_speed, lap.avg_speed,
@@ -163,6 +175,7 @@ class Database:
                 lap.air_temp, lap.road_temp, lap.compound, lap.battle_pct,
                 lap.recorded_at or datetime.now().isoformat(timespec="seconds"),
                 pack_telemetry(lap.telemetry) if lap.telemetry else None,
+                lap.kind,
             ),
         )
         self.conn.commit()
@@ -181,6 +194,7 @@ class Database:
             recorded_at=r["recorded_at"],
             telemetry=unpack_telemetry(r["telemetry"]) if with_telemetry else None,
             track=r["track"], car=r["car"], session_type=r["session_type"],
+            kind=r["kind"] or "",
         )
 
     _LAP_SELECT = """

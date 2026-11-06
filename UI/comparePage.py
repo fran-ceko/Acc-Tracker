@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from core import analysis
-from core.db import Database, Lap
+from core.db import LAP_KIND_LABELS, Database, Lap
 from UI import theme
 from UI.theme import fmt_delta, fmt_lap, fmt_sector, pretty_name
 from UI.trackMap import MODE_DELTA, TrackMapPanel
@@ -400,7 +400,9 @@ class ComparePage(QWidget):
             color = theme.LAP_COLORS[i]
             diff = "referenca" if i == 0 else fmt_delta(lap.lap_time_ms - best.lap_time_ms) + " s"
             extra = []
-            if not lap.valid:
+            if lap.kind in LAP_KIND_LABELS:
+                extra.append(f"<span style='color:{theme.YELLOW}'>{LAP_KIND_LABELS[lap.kind].lower()} krug</span>")
+            elif not lap.valid:
                 extra.append(f"<span style='color:{theme.RED}'>nevalidan</span>")
             if lap.battle_pct >= 5:
                 extra.append(f"<span style='color:{theme.ACCENT}'>borba {lap.battle_pct:.0f}%</span>")

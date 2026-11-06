@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
 from core.accReader import AccSnapshot
+from core.db import LAP_KIND_LABELS
 from UI import theme
 from UI.theme import fmt_delta, fmt_lap, fmt_sector
 
@@ -49,6 +50,7 @@ class HudOverlay(QWidget):
         self.session_best_sectors = []
         self.in_battle = False
         self.recording = False
+        self.lap_kind = ""
 
         self.move_to_corner()
 
@@ -66,6 +68,7 @@ class HudOverlay(QWidget):
         self.session_best_sectors = recorder.session_best_sectors
         self.in_battle = recorder.combat.in_battle
         self.recording = recorder.is_recording
+        self.lap_kind = recorder.current_lap_kind
         self.update()
 
     # ---------- painting ----------
@@ -96,8 +99,11 @@ class HudOverlay(QWidget):
         if s.position > 0:
             p.drawText(QRectF(0, y, WIDTH, 16), Qt.AlignmentFlag.AlignHCenter, f"P{s.position}")
         valid = s.is_valid_lap and not s.in_pit_lane
-        self._pill(p, WIDTH - PAD, y - 1, "VALIDAN" if valid else "NEVALIDAN",
-                   theme.GREEN if valid else theme.RED)
+        if self.lap_kind in LAP_KIND_LABELS:
+            self._pill(p, WIDTH - PAD, y - 1, LAP_KIND_LABELS[self.lap_kind].upper(), theme.YELLOW)
+        else:
+            self._pill(p, WIDTH - PAD, y - 1, "VALIDAN" if valid else "NEVALIDAN",
+                       theme.GREEN if valid else theme.RED)
         y += 22
 
         # --- current lap time + gear/speed
