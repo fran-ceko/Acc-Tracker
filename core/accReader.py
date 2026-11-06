@@ -275,11 +275,13 @@ class AccSnapshot:
 # If the tracker starts before ACC, we are the ones creating the mapping and
 # ACC will reuse it with our size. Our structs only cover the fields we read,
 # so always map a page big enough for the full ACC structs.
+# The mapping must be writable: if we create it read-only, ACC fails to map
+# it for writing and crashes in its physics thread. We only ever read from it.
 PAGE_SIZE = 4096
 
 
 def _open_page(name: str):
-    return mmap.mmap(-1, PAGE_SIZE, name, access=mmap.ACCESS_READ)
+    return mmap.mmap(-1, PAGE_SIZE, name, access=mmap.ACCESS_WRITE)
 
 
 class AccReader:
