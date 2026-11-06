@@ -17,6 +17,8 @@ HEIGHT = 384
 MARGIN = 20
 PAD = 14
 DELTA_RANGE_MS = 2000
+BG_ALPHA = 242        # 0-255, how much the game shows through the HUD background
+LABEL = "#a7aebd"     # labels, a bit brighter than the app's dim text so they read over the game
 
 
 def _font(size: int, bold: bool = False, mono: bool = False) -> QFont:
@@ -39,7 +41,6 @@ class HudOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setFixedSize(WIDTH, HEIGHT)
-        self.opacity = 0.88
 
         self.snap = AccSnapshot()
         self.delta_pb = None
@@ -76,11 +77,10 @@ class HudOverlay(QWidget):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setOpacity(self.opacity)
-
+        # only the background is see-through, text is drawn fully opaque so it stays readable
         bg = QPainterPath()
         bg.addRoundedRect(QRectF(0.5, 0.5, WIDTH - 1, HEIGHT - 1), 14, 14)
-        p.fillPath(bg, QColor(15, 17, 21, 225))
+        p.fillPath(bg, QColor(10, 11, 14, BG_ALPHA))
         p.setPen(QPen(QColor(theme.BORDER), 1))
         p.drawPath(bg)
 
@@ -94,7 +94,7 @@ class HudOverlay(QWidget):
 
         # --- header: lap, position, valid
         p.setFont(_font(11, True))
-        p.setPen(QColor(theme.TEXT_DIM))
+        p.setPen(QColor(LABEL))
         p.drawText(QRectF(PAD, y, 120, 16), Qt.AlignmentFlag.AlignLeft, f"KRUG {s.completed_laps + 1}")
         if s.position > 0:
             p.drawText(QRectF(0, y, WIDTH, 16), Qt.AlignmentFlag.AlignHCenter, f"P{s.position}")
@@ -107,7 +107,7 @@ class HudOverlay(QWidget):
         y += 22
 
         # --- current lap time + gear/speed
-        p.setFont(_font(32, True, mono=True))
+        p.setFont(_font(34, True, mono=True))
         p.setPen(QColor(theme.TEXT))
         p.drawText(QRectF(PAD, y, 200, 40), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    fmt_lap(s.current_time_ms))
@@ -115,7 +115,7 @@ class HudOverlay(QWidget):
         p.setPen(QColor(theme.ACCENT))
         p.drawText(QRectF(WIDTH - PAD - 60, y - 4, 60, 30), Qt.AlignmentFlag.AlignRight, s.gear_label)
         p.setFont(_font(11, mono=True))
-        p.setPen(QColor(theme.TEXT_DIM))
+        p.setPen(QColor(LABEL))
         p.drawText(QRectF(WIDTH - PAD - 80, y + 25, 80, 16), Qt.AlignmentFlag.AlignRight,
                    f"{s.speed_kmh:.0f} km/h")
         y += 48
@@ -125,13 +125,20 @@ class HudOverlay(QWidget):
         label = "Δ PB"
         if delta is None and s.best_time_ms > 0:
             delta, label = s.delta_ms, "Δ SESIJA"
-        p.setFont(_font(11, True))
-        p.setPen(QColor(theme.TEXT_DIM))
-        p.drawText(QRectF(PAD, y + 4, 80, 20), Qt.AlignmentFlag.AlignLeft, label)
-        p.setFont(_font(22, True, mono=True))
+        # tinted panel in the delta colour so it can be read with a quick glance
+        panel = QPainterPath()
+        panel.addRoundedRect(QRectF(PAD - 6, y - 2, WIDTH - 2 * PAD + 12, 32), 8, 8)
+        tint = QColor(theme.delta_color(delta))
+        tint.setAlpha(40)
+        p.fillPath(panel, tint)
+        p.setFont(_font(12, True))
+        p.setPen(QColor(LABEL))
+        p.drawText(QRectF(PAD, y, 90, 28), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, label)
+        p.setFont(_font(26, True, mono=True))
         p.setPen(QColor(theme.delta_color(delta)))
-        p.drawText(QRectF(PAD, y, WIDTH - 2 * PAD, 26), Qt.AlignmentFlag.AlignRight, fmt_delta(delta))
-        y += 30
+        p.drawText(QRectF(PAD, y, WIDTH - 2 * PAD, 28), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                   fmt_delta(delta))
+        y += 34
         self._delta_bar(p, y, delta)
         y += 18
 
@@ -148,9 +155,9 @@ class HudOverlay(QWidget):
             cx = PAD + (i % 2) * col_w
             cy = y + (i // 2) * 38
             p.setFont(_font(10, True))
-            p.setPen(QColor(theme.TEXT_DIM))
+            p.setPen(QColor(LABEL))
             p.drawText(QRectF(cx, cy, col_w, 14), Qt.AlignmentFlag.AlignLeft, name)
-            p.setFont(_font(16, True, mono=True))
+            p.setFont(_font(17, True, mono=True))
             p.setPen(QColor(color))
             p.drawText(QRectF(cx, cy + 14, col_w, 20), Qt.AlignmentFlag.AlignLeft, value)
         y += 80
@@ -168,30 +175,30 @@ class HudOverlay(QWidget):
             path.addRoundedRect(rect, 7, 7)
             p.fillPath(path, QColor(theme.SURFACE_2))
             if i == s.current_sector and t is None:
-                p.setPen(QPen(QColor(theme.TEXT_DIM), 1))
+                p.setPen(QPen(QColor(LABEL), 1))
                 p.drawPath(path)
             if t is not None:
                 bar = QPainterPath()
                 bar.addRoundedRect(QRectF(bx, y + 31, box_w, 3), 1.5, 1.5)
                 p.fillPath(bar, QColor(color))
             p.setFont(_font(9, True))
-            p.setPen(QColor(theme.TEXT_DIM))
+            p.setPen(QColor(LABEL))
             p.drawText(QRectF(bx + 7, y + 3, box_w, 12), Qt.AlignmentFlag.AlignLeft, f"S{i + 1}")
-            p.setFont(_font(13, True, mono=True))
-            p.setPen(QColor(color if t is not None else theme.TEXT_DIM))
+            p.setFont(_font(14, True, mono=True))
+            p.setPen(QColor(color if t is not None else LABEL))
             p.drawText(QRectF(bx, y + 12, box_w - 7, 18), Qt.AlignmentFlag.AlignRight, fmt_sector(t))
         y += 44
 
         # --- fuel
         p.setFont(_font(10, True))
-        p.setPen(QColor(theme.TEXT_DIM))
+        p.setPen(QColor(LABEL))
         p.drawText(QRectF(PAD, y, 80, 14), Qt.AlignmentFlag.AlignLeft, "GORIVO")
         p.setFont(_font(13, True, mono=True))
         laps_left = s.fuel_laps_left
         fuel_color = theme.RED if 0 < laps_left < 2 else theme.TEXT
         p.setPen(QColor(fuel_color))
         p.drawText(QRectF(PAD, y + 14, 140, 18), Qt.AlignmentFlag.AlignLeft, f"{s.fuel:.1f} L")
-        p.setPen(QColor(theme.TEXT_DIM))
+        p.setPen(QColor(LABEL))
         p.setFont(_font(11, mono=True))
         p.drawText(QRectF(PAD, y + 34, 140, 16), Qt.AlignmentFlag.AlignLeft, f"{laps_left:.1f} krugova")
         p.drawText(QRectF(PAD, y + 50, 140, 16), Qt.AlignmentFlag.AlignLeft, f"{s.fuel_per_lap:.2f} L/krug")
@@ -211,10 +218,10 @@ class HudOverlay(QWidget):
             p.setPen(QColor(theme.ACCENT))
             p.drawText(QRectF(PAD, fy, 120, 14), Qt.AlignmentFlag.AlignLeft, "⚔ BORBA")
         else:
-            p.setPen(QColor(theme.TEXT_DIM))
+            p.setPen(QColor(LABEL))
             p.drawText(QRectF(PAD, fy, 140, 14), Qt.AlignmentFlag.AlignLeft,
                        f"TC {s.tc}  ABS {s.abs}  MAP {s.engine_map}")
-        p.setPen(QColor(theme.RED if self.recording else theme.TEXT_DIM))
+        p.setPen(QColor(theme.RED if self.recording else LABEL))
         p.drawText(QRectF(PAD, fy, WIDTH - 2 * PAD, 14), Qt.AlignmentFlag.AlignRight,
                    "● REC" if self.recording else "○ čekam početak kruga")
         p.end()
